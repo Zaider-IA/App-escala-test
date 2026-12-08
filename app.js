@@ -1,6 +1,6 @@
 /* ===== js/base.js ===== */
 /* Base: conexão, estado, utilitários de data/texto, ícones e cálculo dos feriados */
-const APP_VERSAO = '16 · 05/12/2026';
+const APP_VERSAO = '18 · 07/12/2026';
 const db = supabase.createClient(CFG.url, CFG.key);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -198,20 +198,29 @@ function bloqueio(msg){
   $('#sair').onclick=async()=>{await db.auth.signOut();location.reload()};
 }
 async function carregaPerfil(){
-  S.mt=false;S.perfil=null;S.empresa=null;S.equipes=[];S.eqLider=[];S.lideres=[];
+  S.plat=false;S.mt=false;S.perfil=null;S.empresa=null;S.equipes=[];S.eqLider=[];S.lideres=[];
   const pf=await db.from('perfis').select('*').eq('user_id',S.user.id).maybeSingle();
   if(pf.error)return true; // sem a migração 009: tudo como antes
   S.mt=true;
   if(!pf.data){bloqueio('Seu login ainda não está ligado a uma empresa. Peça ao dono da empresa para liberar o seu acesso.');return false}
   S.perfil=pf.data;
   if(!pf.data.ativo){bloqueio('Seu acesso está desativado. Fale com o dono da empresa.');return false}
-  if(pf.data.papel==='plataforma'){bloqueio('Este login é da plataforma. O painel da plataforma ainda será criado.');return false}
+  if(pf.data.papel==='plataforma'){S.plat=true;return true}
   const dono=pf.data.papel==='dono';
   const [em,eq,el,li]=await Promise.all([db.from('empresas').select('*').eq('id',pf.data.empresa_id).maybeSingle(),db.from('equipes').select('*').order('nome'),db.from('equipes_lider').select('*'),dono?db.from('perfis').select('*').eq('papel','lider').order('nome'):Promise.resolve({data:[]})]);
   if(!em.data){bloqueio('A sua empresa está suspensa ou sem acesso. Fale com quem administra o aplicativo.');return false}
   S.empresa=em.data;S.equipes=eq.data||[];S.eqLider=el.data||[];S.lideres=li.data||[];
   return true;
 }
+
+// Chama a função do servidor que cria e gerencia logins (criar empresa, criar líder, trocar senha...)
+async function gestao(acao,dados){
+  const {data,error}=await db.functions.invoke('gerir-usuarios',{body:{acao,...dados}});
+  if(error){let m='Não foi possível falar com o servidor. Confira se a função gerir-usuarios foi publicada no Supabase.';try{const j=await error.context.json();if(j&&j.erro)m=j.erro}catch{}throw Error(m)}
+  if(data&&data.erro)throw Error(data.erro);
+  return data;
+}
+const senhaAleatoria=()=>{const c='abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';let s='';const a=new Uint32Array(10);crypto.getRandomValues(a);a.forEach(x=>s+=c[x%c.length]);return s};
 
 /* ===== js/dados.js ===== */
 /* Carregamento dos dados do Supabase e histórico de exclusões */
@@ -231,6 +240,7 @@ async function tudo(tabela,ordem){
 async function load(){
   try{
     if(!S.perfilOk){if(!await carregaPerfil())return;S.perfilOk=true}
+    if(S.plat)return platLoad();
     // tudo de uma vez só (em paralelo): no celular cada pedido em fila custa tempo de rede
     const [r0,r1,r2,r3,r4,fr,sf,an,p6,ph]=await Promise.all([tudo('funcionarios','nome'),tudo('escalas','id'),tudo('faltas','data'),tudo('feriados_extras','data'),tudo('escalas_dia','data'),
       tudo('feriado_modo','data'),tudo('saldo_folgas','data'),tudo('anotacoes','chave'),db.from('escalas_dia').select('entrada2').limit(1),tudo('pagamentos_horas','data')]);
@@ -270,7 +280,7 @@ function modal(title, body, onSave, label){
 }
 const opts = (list, sel) => list.map(([v,t]) => `<option value="${esc(v)}" ${v===sel?'selected':''}>${esc(t)}</option>`).join('');
 const NAV=[['inicio','Início','home'],['escala','Escala','cal'],['faltas','Faltas','clip'],['func','Equipe','users'],['mais','Mais','more']];
-const SUB={equipes:'Equipes e líderes',imprimir:'Imprimir escala',sugestao:'Sugerir escala do mês',horasdev:'Horas devidas',feriados:'Feriados',resumo:'Relatório',conta:'Minha conta',sabados:'Escala dos sábados',ponto:'Folha de ponto',relper:'Relatório por período',design:'Design',ferescala:'Escala dos feriados',saldo:'Saldo de folgas',saldoemp:'Extrato de folgas',historico:'Histórico',backup:'Backup'};
+const SUB={equipes:'Setores e líderes',imprimir:'Imprimir escala',sugestao:'Sugerir escala do mês',horasdev:'Horas devidas',feriados:'Feriados',resumo:'Relatório',conta:'Minha conta',sabados:'Escala dos sábados',ponto:'Folha de ponto',relper:'Relatório por período',design:'Design',ferescala:'Escala dos feriados',saldo:'Saldo de folgas',saldoemp:'Extrato de folgas',historico:'Histórico',backup:'Backup'};
 const BACK={equipes:['mais','Mais'],imprimir:['mais','Mais'],sugestao:['mais','Mais'],horasdev:['inicio','Início'],sabados:['escala','Escala'],ponto:['func','Equipe'],relper:['resumo','Relatório'],saldoemp:['saldo','Saldo de folgas']};
 const bind = {};
 function hdr(t,sub,u){
@@ -346,7 +356,7 @@ bind.inicio=()=>{
 };
 function vMais(){
   const donoSo=['design','backup','equipes'],precisa={sugestao:'escala',sabados:'escala',ferescala:'escala',saldo:'faltas'};
-  return `<div class="card">${[['equipes','users','Equipes e líderes','Organize equipes e libere o que cada líder vê'],['imprimir','cal','Imprimir escala','Dia, semana ou mês em PDF e texto'],['sugestao','cal','Sugerir escala do mês','Escala 5x2 a partir do mês anterior'],['sabados','cal','Escala dos sábados','Planeje o mês inteiro'],['ferescala','star','Escala dos feriados','Aberto, fechado ou horário especial'],['feriados','star','Feriados','Nacionais e extras'],['saldo','cal','Saldo de folgas','Dias de folga de cada um, com anotações'],['resumo','chart','Relatório','Tudo do mês para os donos'],['historico','history','Histórico','Veja e restaure o que foi apagado'],['backup','download','Backup','Baixe ou restaure todos os dados'],['design','palette','Design','Cores, foto de topo e logo'],['conta','user','Minha conta','Perfil, senha e instalar app']].filter(([k])=>(k!=='equipes'||(S.mt&&ehDono()))&&!(donoSo.includes(k)&&!ehDono())&&(!precisa[k]||pode(precisa[k]))).map(([k,i,t,d],n)=>`<div class="it" data-go="${k}"><div class="av">${ic(i)}</div><div class="grow"><b>${t}</b><br><small>${d}</small></div>${ic('chev')}</div>`).join('')}
+  return `<div class="card">${[['equipes','users','Setores e líderes','Organize os setores e libere o que cada líder vê'],['imprimir','cal','Imprimir escala','Dia, semana ou mês em PDF e texto'],['sugestao','cal','Sugerir escala do mês','Escala 5x2 a partir do mês anterior'],['sabados','cal','Escala dos sábados','Planeje o mês inteiro'],['ferescala','star','Escala dos feriados','Aberto, fechado ou horário especial'],['feriados','star','Feriados','Nacionais e extras'],['saldo','cal','Saldo de folgas','Dias de folga de cada um, com anotações'],['resumo','chart','Relatório','Tudo do mês para os donos'],['historico','history','Histórico','Veja e restaure o que foi apagado'],['backup','download','Backup','Baixe ou restaure todos os dados'],['design','palette','Design','Cores, foto de topo e logo'],['conta','user','Minha conta','Perfil, senha e instalar app']].filter(([k])=>(k!=='equipes'||(S.mt&&ehDono()))&&!(donoSo.includes(k)&&!ehDono())&&(!precisa[k]||pode(precisa[k]))).map(([k,i,t,d],n)=>`<div class="it" data-go="${k}"><div class="av">${ic(i)}</div><div class="grow"><b>${t}</b><br><small>${d}</small></div>${ic('chev')}</div>`).join('')}
   <div class="it" id="so"><div class="av t4">${ic('out')}</div><div class="grow"><b>Sair</b></div></div></div><p class="mut" style="text-align:center;margin:10px 0 0"><small>Versão ${APP_VERSAO}</small></p>`;
 }
 bind.mais=()=>{
@@ -506,7 +516,7 @@ function empForm(e){
     return `<div class="dia"><label class="dl"><input type="checkbox" name="f${i}" ${on?'checked':''}><b>${DIAS_L[i]}</b></label><div class="hrs"><input type="time" name="e${i}" value="${hhmm(r&&r.entrada)||'08:00'}"><input type="time" name="s${i}" value="${hhmm(r&&r.saida)||'17:00'}"></div></div>`}).join('');
   const fx=e&&e.tipo==='flexivel',rt=e&&e.tipo==='rotativo',r0=sc.find(x=>!x.folga)||sc[0]||{};
   modal(e?'Editar funcionário':'Novo funcionário',
-    `<label>Nome<input name="nome" value="${esc(e&&e.nome)}"></label><label>Cargo<input name="cargo" value="${esc(e&&e.cargo)}"></label><label>Telefone<input name="tel" value="${esc(e&&e.telefone)}"></label><label>Começou a trabalhar em (opcional)<input type="date" name="ini" value="${(e&&e.data_inicio)||''}"></label><p class="mut" style="margin:-4px 0 8px"><small>Para quem entrou recentemente: a escala fixa só conta a partir desse dia. Deixe em branco para quem já trabalha há tempo.</small></p>${S.mt?`<label>Equipe<select name="eq">${ehDono()?'<option value="">Sem equipe</option>':''}${S.equipes.map(q=>`<option value="${q.id}" ${e&&e.equipe_id===q.id?'selected':''}>${esc(q.nome)}</option>`).join('')}</select></label>`:''}
+    `<label>Nome<input name="nome" value="${esc(e&&e.nome)}"></label><label>Cargo<input name="cargo" value="${esc(e&&e.cargo)}"></label><label>Telefone<input name="tel" value="${esc(e&&e.telefone)}"></label><label>Começou a trabalhar em (opcional)<input type="date" name="ini" value="${(e&&e.data_inicio)||''}"></label><p class="mut" style="margin:-4px 0 8px"><small>Para quem entrou recentemente: a escala fixa só conta a partir desse dia. Deixe em branco para quem já trabalha há tempo.</small></p>${S.mt?`<label>Setor<select name="eq">${ehDono()?'<option value="">Sem setor</option>':''}${S.equipes.map(q=>`<option value="${q.id}" ${e&&e.equipe_id===q.id?'selected':''}>${esc(q.nome)}</option>`).join('')}</select></label>`:''}
     <label>Tipo de escala<select name="tp"><option value="fixo" ${fx||rt?'':'selected'}>Fixa: dias e horários da semana</option><option value="rotativo" ${rt?'selected':''}>Rotativa 5x2: as folgas mudam; o app sugere o mês</option><option value="flexivel" ${fx?'selected':''}>Flexível: X dias por semana, horário livre</option></select></label>
     <div id="bx"><h4 style="margin:10px 0 2px">Dias fixos de trabalho</h4><p class="mut" style="margin:0 0 6px"><small>Marque só os dias em que ele trabalha toda semana. Sábado alternado: deixe desmarcado e use a Escala dos sábados.</small></p>${rows}</div>
     <div id="br" style="display:none"><div class="row"><label class="grow">Entrada padrão<input type="time" name="re" value="${hhmm(r0.entrada)||'08:00'}"></label><label class="grow">Saída padrão<input type="time" name="rs" value="${hhmm(r0.saida)||'17:00'}"></label></div><p class="mut"><small>Os dias de trabalho e de folga do mês são montados em Mais &gt; Sugerir escala do mês, ou um a um na aba Escala.</small></p></div>
@@ -516,7 +526,7 @@ function empForm(e){
       if(!g('nome').value.trim())throw Error('Informe o nome.');
       const p={nome:g('nome').value.trim(),cargo:g('cargo').value.trim()||null,telefone:g('tel').value.trim()||null,tipo:g('tp').value,dias_semana:+g('ds').value||3,horas_dia:+g('hd').value||5};
       const ini=g('ini').value;if(ini||(S.emps[0]&&'data_inicio' in S.emps[0]))p.data_inicio=ini||null;
-      if(S.mt){const q=g('eq').value;if(!q&&!ehDono())throw Error('Escolha a equipe do funcionário.');p.equipe_id=q||null}
+      if(S.mt){const q=g('eq').value;if(!q&&!ehDono())throw Error('Escolha o setor do funcionário.');p.equipe_id=q||null}
       let id=e&&e.id;
       try{if(id)await ck(db.from('funcionarios').update(p).eq('id',id));else id=(await ck(db.from('funcionarios').insert(p).select().single())).data.id}
       catch(er){if(/data_inicio/.test(er.message))throw Error('Para usar a data de início, rode a migração 007 no Supabase (SQL Editor; veja o README).');if(/tipo_ok|check constraint/i.test(er.message))throw Error('Para usar a escala rotativa, rode a migração 008 no Supabase (SQL Editor; veja o README).');throw er}
@@ -1486,37 +1496,42 @@ bind.imprimir=()=>{
 };
 
 /* ===== js/tela-equipes.js ===== */
-/* Tela: Equipes e líderes (só o dono): criar equipes, escolher quem é de cada uma e liberar o que cada líder vê */
+/* Tela: Setores e líderes (só o dono): criar equipes, escolher quem é de cada uma e liberar o que cada líder vê */
 const PERMS=[['escala','Montar e alterar a escala da equipe'],['faltas','Ver e registrar faltas, horas e saldo de folgas'],['funcionarios','Cadastrar e editar funcionários da equipe'],['atestados','Ver os anexos dos atestados (dado de saúde)']];
 function vEquipes(){
-  if(!S.mt)return '<div class="card"><b>Equipes e líderes</b><p class="mut">Disponível depois da migração 009 (empresas e equipes). Veja o README.</p></div>';
+  if(!S.mt)return '<div class="card"><b>Setores e líderes</b><p class="mut">Disponível depois da migração 009 (empresas e equipes). Veja o README.</p></div>';
   if(!ehDono())return '<div class="card mut">Só o dono da empresa organiza equipes e líderes.</div>';
   const emp=S.emps.filter(e=>e.ativo),sem=emp.filter(e=>!e.equipe_id).length;
   const lid=id=>(S.lideres.find(l=>l.user_id===id)||{}).nome||'Líder';
-  return `<div class="card"><div class="row" style="margin:0"><b class="grow">${esc(S.empresa.nome)} · ${S.equipes.length} ${S.equipes.length===1?'equipe':'equipes'}</b><button class="sm" id="eqnova">+ Nova equipe</button></div>
+  return `<div class="card"><div class="row" style="margin:0"><b class="grow">${esc(S.empresa.nome)} · ${S.equipes.length} ${S.equipes.length===1?'setor':'setores'}</b><button class="sm" id="eqnova">+ Novo setor</button></div>
     ${S.equipes.map(q=>{const m=emp.filter(e=>e.equipe_id===q.id).length,ls=S.eqLider.filter(x=>x.equipe_id===q.id).map(x=>lid(x.user_id));
-      return `<div class="it" data-eq="${q.id}"><div class="av">${ic('users')}</div><div class="grow"><b>${esc(q.nome)}</b><br><small>${m} ${m===1?'funcionário':'funcionários'}${ls.length?' · líder: '+esc(ls.join(', ')):' · sem líder'}</small></div>${ic('chev')}</div>`}).join('')||'<p class="mut" style="margin:10px 0 0">Nenhuma equipe ainda. Toque em + Nova equipe.</p>'}
-    ${sem&&S.equipes.length?`<p class="mut" style="margin:10px 0 0"><small>${sem} ${sem===1?'funcionário está':'funcionários estão'} sem equipe. Escolha em cada equipe quem faz parte dela.</small></p>`:''}</div>
-  <div class="card"><b>Líderes (${S.lideres.length})</b>
+      return `<div class="it" data-eq="${q.id}"><div class="av">${ic('users')}</div><div class="grow"><b>${esc(q.nome)}</b><br><small>${m} ${m===1?'funcionário':'funcionários'}${ls.length?' · líder: '+esc(ls.join(', ')):' · sem líder'}</small></div>${ic('chev')}</div>`}).join('')||'<p class="mut" style="margin:10px 0 0">Nenhuma equipe ainda. Toque em + Novo setor.</p>'}
+    ${sem&&S.equipes.length?`<p class="mut" style="margin:10px 0 0"><small>${sem} ${sem===1?'funcionário está':'funcionários estão'} sem setor. Escolha em cada setor quem faz parte dele.</small></p>`:''}</div>
+  <div class="card"><div class="row" style="margin:0"><b class="grow">Líderes (${S.lideres.length})</b><button class="sm" id="ldnovo">+ Novo líder</button></div>
     ${S.lideres.map(l=>{const qs=S.eqLider.filter(x=>x.user_id===l.user_id).map(x=>nomeEquipe(x.equipe_id)).filter(Boolean);
-      return `<div class="it" data-ld="${l.user_id}"><div class="av">${esc((l.nome||'L')[0].toUpperCase())}</div><div class="grow"><b>${esc(l.nome||'Líder')}</b>${l.ativo?'':' <span class="tag gr">desativado</span>'}<br><small>${qs.length?esc(qs.join(', ')):'sem equipe'}</small></div>${ic('chev')}</div>`}).join('')||'<p class="mut" style="margin:6px 0 0"><small>Nenhum líder ainda. A criação do login de cada líder, com e-mail e senha, vem na próxima etapa.</small></p>'}</div>`;
+      return `<div class="it" data-ld="${l.user_id}"><div class="av">${esc((l.nome||'L')[0].toUpperCase())}</div><div class="grow"><b>${esc(l.nome||'Líder')}</b>${l.ativo?'':' <span class="tag gr">desativado</span>'}<br><small>${l.email?esc(l.email)+' · ':''}${qs.length?esc(qs.join(', ')):'sem setor'}</small></div>${ic('chev')}</div>`}).join('')||'<p class="mut" style="margin:10px 0 0">Nenhum líder ainda. Toque em + Novo líder.</p>'}</div>`;
 }
 async function recarregaPerfil(){S.perfilOk=false;await load()}
 bind.equipes=()=>{
   if(!S.mt||!ehDono())return;
-  $('#eqnova').onclick=()=>modal('Nova equipe','<label>Nome da equipe<input name="nm" placeholder="Ex.: Açougue, Caixas, Padaria"></label>',async d=>{
-    const nm=d.querySelector('[name="nm"]').value.trim();if(!nm)throw Error('Escreva o nome da equipe.');
-    if(S.equipes.some(q=>q.nome.toLowerCase()===nm.toLowerCase()))throw Error('Já existe uma equipe com esse nome.');
+  $('#eqnova').onclick=()=>modal('Novo setor','<label>Nome do setor<input name="nm" placeholder="Ex.: Açougue, Caixas, Padaria"></label>',async d=>{
+    const nm=d.querySelector('[name="nm"]').value.trim();if(!nm)throw Error('Escreva o nome do setor.');
+    if(S.equipes.some(q=>q.nome.toLowerCase()===nm.toLowerCase()))throw Error('Já existe um setor com esse nome.');
     await ck(db.from('equipes').insert({empresa_id:S.empresa.id,nome:nm}));S.perfilOk=false});
   document.querySelectorAll('[data-eq]').forEach(b=>b.onclick=()=>{const q=S.equipes.find(x=>x.id===b.dataset.eq);
-    sheet(esc(q.nome),[['Escolher os funcionários desta equipe',()=>eqMembros(q)],['Renomear',()=>modal('Renomear equipe',`<label>Nome<input name="nm" value="${esc(q.nome)}"></label>`,async d=>{
-      const nm=d.querySelector('[name="nm"]').value.trim();if(!nm)throw Error('Escreva o nome da equipe.');await ck(db.from('equipes').update({nome:nm}).eq('id',q.id));S.perfilOk=false})],
-      ['Apagar equipe',async()=>{if(!confirm(`Apagar a equipe ${q.nome}? Os funcionários continuam cadastrados, só ficam sem equipe.`))return;try{await ck(db.from('equipes').delete().eq('id',q.id));await recarregaPerfil()}catch(e){alert(e.message)}},'red']])});
-  document.querySelectorAll('[data-ld]').forEach(b=>b.onclick=()=>ldForm(S.lideres.find(x=>x.user_id===b.dataset.ld)));
+    sheet(esc(q.nome),[['Escolher os funcionários deste setor',()=>eqMembros(q)],['Renomear',()=>modal('Renomear setor',`<label>Nome<input name="nm" value="${esc(q.nome)}"></label>`,async d=>{
+      const nm=d.querySelector('[name="nm"]').value.trim();if(!nm)throw Error('Escreva o nome do setor.');await ck(db.from('equipes').update({nome:nm}).eq('id',q.id));S.perfilOk=false})],
+      ['Apagar setor',async()=>{if(!confirm(`Apagar o setor ${q.nome}? Os funcionários continuam cadastrados, só ficam sem setor.`))return;try{await ck(db.from('equipes').delete().eq('id',q.id));await recarregaPerfil()}catch(e){alert(e.message)}},'red']])});
+  $('#ldnovo').onclick=ldNovo;
+  document.querySelectorAll('[data-ld]').forEach(b=>b.onclick=()=>{const l=S.lideres.find(x=>x.user_id===b.dataset.ld);
+    sheet(esc(l.nome||'Líder'),[['Setores e permissões',()=>ldForm(l)],
+      ['Trocar a senha',()=>modal('Nova senha de '+esc(l.nome||'Líder'),`<label>Nova senha (mínimo 8 caracteres)<input name="pw" value="${senhaAleatoria()}" autocomplete="off"></label>`,async d=>{const pw=d.querySelector('[name="pw"]').value;await gestao('trocar_senha',{user_id:l.user_id,senha:pw});alert('Senha trocada. Nova senha: '+pw)},'Trocar')],
+      [l.ativo?'Desativar o acesso':'Ativar o acesso',async()=>{try{await gestao('ativar',{user_id:l.user_id,ativo:!l.ativo});await recarregaPerfil()}catch(e){alert(e.message)}}],
+      ['Excluir o líder',async()=>{if(!confirm(`Excluir ${l.nome||'o líder'}? O login dele é apagado e ele nunca mais entra. Os funcionários não são afetados.`))return;try{await gestao('excluir_usuario',{user_id:l.user_id});await recarregaPerfil()}catch(e){alert(e.message)}},'red']])});
 };
 function eqMembros(q){
   const at=S.emps.filter(e=>e.ativo).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
-  modal('Funcionários de '+esc(q.nome),`<p class="mut" style="margin:0 0 8px"><small>Marque quem faz parte desta equipe. Quem estiver em outra equipe passa para esta.</small></p>${at.map(e=>`<label style="display:flex;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--line)"><input type="checkbox" name="m_${e.id}" ${e.equipe_id===q.id?'checked':''}><span>${esc(e.nome)} <small class="mut">${e.equipe_id&&e.equipe_id!==q.id?'· '+esc(nomeEquipe(e.equipe_id)):''}</small></span></label>`).join('')}`,async d=>{
+  modal('Funcionários de '+esc(q.nome),`<p class="mut" style="margin:0 0 8px"><small>Marque quem faz parte deste setor. Quem estiver em outro setor passa para este.</small></p>${at.map(e=>`<label style="display:flex;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--line)"><input type="checkbox" name="m_${e.id}" ${e.equipe_id===q.id?'checked':''}><span>${esc(e.nome)} <small class="mut">${e.equipe_id&&e.equipe_id!==q.id?'· '+esc(nomeEquipe(e.equipe_id)):''}</small></span></label>`).join('')}`,async d=>{
     const marcados=at.filter(e=>d.querySelector(`[name="m_${e.id}"]`).checked).map(e=>e.id),saem=at.filter(e=>e.equipe_id===q.id&&!marcados.includes(e.id)).map(e=>e.id);
     for(let i=0;i<marcados.length;i+=100)await ck(db.from('funcionarios').update({equipe_id:q.id}).in('id',marcados.slice(i,i+100)));
     for(let i=0;i<saem.length;i+=100)await ck(db.from('funcionarios').update({equipe_id:null}).in('id',saem.slice(i,i+100)));
@@ -1524,7 +1539,7 @@ function eqMembros(q){
 }
 function ldForm(l){
   const meus=S.eqLider.filter(x=>x.user_id===l.user_id).map(x=>x.equipe_id);
-  modal('Líder: '+esc(l.nome||'Líder'),`<p class="mut" style="margin:0 0 6px"><b>Equipes que ele comanda</b></p>${S.equipes.map(q=>`<label style="display:flex;gap:10px;align-items:center;padding:6px 0"><input type="checkbox" name="q_${q.id}" ${meus.includes(q.id)?'checked':''}><span>${esc(q.nome)}</span></label>`).join('')||'<p class="mut"><small>Crie uma equipe primeiro.</small></p>'}
+  modal('Líder: '+esc(l.nome||'Líder'),`<p class="mut" style="margin:0 0 6px"><b>Setores que ele comanda</b></p>${S.equipes.map(q=>`<label style="display:flex;gap:10px;align-items:center;padding:6px 0"><input type="checkbox" name="q_${q.id}" ${meus.includes(q.id)?'checked':''}><span>${esc(q.nome)}</span></label>`).join('')||'<p class="mut"><small>Crie um setor primeiro.</small></p>'}
     <p class="mut" style="margin:12px 0 6px"><b>O que ele pode fazer</b></p>${PERMS.map(([k,t])=>`<label style="display:flex;gap:10px;align-items:center;padding:6px 0"><input type="checkbox" name="p_${k}" ${l['p_'+k]?'checked':''}><span>${t}</span></label>`).join('')}
     <label style="display:flex;gap:10px;align-items:center;padding:10px 0 0"><input type="checkbox" name="ativo" ${l.ativo?'checked':''}><span>Acesso ativo</span></label>`,async d=>{
     const g=n=>d.querySelector(`[name="${n}"]`),flags=Object.fromEntries(PERMS.map(([k])=>['p_'+k,g('p_'+k).checked]));
@@ -1534,6 +1549,50 @@ function ldForm(l){
     if(novas.length)await ck(db.from('equipes_lider').insert(novas));
     S.perfilOk=false;
   });
+}
+function ldNovo(){
+  modal('Novo líder',`<label>Nome<input name="nm"></label><label>E-mail (é o login dele)<input name="em" type="email" autocomplete="off"></label><label>Senha inicial (anote e envie a ele)<input name="pw" value="${senhaAleatoria()}" autocomplete="off"></label>
+    <p class="mut" style="margin:8px 0 6px"><b>Setores que ele comanda</b></p>${S.equipes.map(q=>`<label style="display:flex;gap:10px;align-items:center;padding:6px 0"><input type="checkbox" name="q_${q.id}"><span>${esc(q.nome)}</span></label>`).join('')||'<p class="mut"><small>Crie um setor antes, ou ligue depois.</small></p>'}
+    <p class="mut" style="margin:12px 0 6px"><b>O que ele pode fazer</b></p>${PERMS.map(([k,t])=>`<label style="display:flex;gap:10px;align-items:center;padding:6px 0"><input type="checkbox" name="p_${k}" ${k==='escala'||k==='faltas'?'checked':''}><span>${t}</span></label>`).join('')}`,async d=>{
+    const g=n=>d.querySelector(`[name="${n}"]`),permissoes=Object.fromEntries(PERMS.map(([k])=>['p_'+k,g('p_'+k).checked])),equipes=S.equipes.filter(q=>g('q_'+q.id).checked).map(q=>q.id);
+    await gestao('criar_lider',{nome:g('nm').value.trim(),email:g('em').value.trim(),senha:g('pw').value,equipes,permissoes});
+    alert(`Líder criado.\n\nLogin: ${g('em').value.trim()}\nSenha inicial: ${g('pw').value}\n\nAnote e envie a ele.`);S.perfilOk=false;
+  },'Criar');
+}
+
+/* ===== js/tela-plataforma.js ===== */
+/* Painel da plataforma (dono do aplicativo): cadastra empresas e o login do dono de cada uma */
+async function platLoad(){
+  try{const r=await gestao('listar_empresas',{});S.empPlat=r.empresas||[]}catch(e){S.empPlat=[];S.platErro=e.message}
+  renderPlat();
+}
+function renderPlat(){
+  const E=S.empPlat||[];
+  $('#app').innerHTML=`<div class="hd"><div class="hd-in"><div><small>Plataforma</small><h1>Empresas</h1></div></div></div>
+  ${window.CFG&&CFG.teste?'<div class="ban" style="margin:8px 16px 0">AMBIENTE DE TESTE: dados de mentira, não é o app de verdade</div>':''}
+  <main>${S.platErro?`<div class="card"><b>Não foi possível carregar</b><p class="mut" style="margin:4px 0 0"><small>${esc(S.platErro)}</small></p></div>`:''}
+  <div class="card"><div class="row" style="margin:0"><b class="grow">${E.length} ${E.length===1?'empresa':'empresas'}</b><button class="sm" id="pnova">+ Nova empresa</button></div>
+  ${E.map(e=>`<div class="it" data-pe="${e.id}"><div class="av">${esc((e.nome[0]||'?').toUpperCase())}</div><div class="grow"><b>${esc(e.nome)}</b> ${e.status==='ativa'?'<span class="tag ok">ativa</span>':'<span class="tag warn">suspensa</span>'}<br><small>${e.donos.length?'Dono: '+esc(e.donos.map(d=>d.email||d.nome).join(', ')):'Sem dono'} · ${e.n_funcionarios} funcionários · ${e.n_lideres} líderes</small></div>${ic('chev')}</div>`).join('')||'<p class="mut" style="margin:10px 0 0">Nenhuma empresa ainda. Toque em + Nova empresa.</p>'}</div>
+  <div class="card"><button class="ghost" id="patu" style="width:100%">Atualizar</button><button class="ghost" id="psair" style="width:100%;margin-top:8px">Sair</button></div>
+  <p class="mut" style="text-align:center;margin:10px 0 0"><small>Versão ${APP_VERSAO}</small></p></main>`;
+  $('#pnova').onclick=()=>modal('Nova empresa',`<label>Nome da empresa<input name="nm"></label><label>Nome do dono<input name="dn"></label><label>E-mail do dono (é o login dele)<input name="em" type="email" autocomplete="off"></label><label>Senha inicial (anote e envie ao dono)<input name="pw" value="${senhaAleatoria()}" autocomplete="off"></label><p class="mut" style="margin:0"><small>O dono entra com esse e-mail e senha e pode trocar a senha em Mais &gt; Minha conta.</small></p>`,async d=>{
+    const g=n=>d.querySelector(`[name="${n}"]`).value.trim();
+    await gestao('criar_empresa',{nome:g('nm'),dono_nome:g('dn'),dono_email:g('em'),senha:g('pw')});
+    alert(`Empresa criada.\n\nLogin do dono: ${g('em')}\nSenha inicial: ${g('pw')}\n\nAnote e envie ao dono.`);
+    S.platErro=null;const r=await gestao('listar_empresas',{});S.empPlat=r.empresas||[];renderPlat();
+  },'Criar');
+  document.querySelectorAll('[data-pe]').forEach(b=>b.onclick=()=>{
+    const e=S.empPlat.find(x=>x.id===b.dataset.pe),d=e.donos[0],novo=async()=>{S.platErro=null;const r=await gestao('listar_empresas',{});S.empPlat=r.empresas||[];renderPlat()};
+    sheet(esc(e.nome),[
+      [e.status==='ativa'?'Suspender empresa (bloqueia o acesso de todos)':'Reativar empresa',async()=>{
+        if(e.status==='ativa'&&!confirm(`Suspender ${e.nome}? Ninguém dessa empresa consegue entrar até você reativar.`))return;
+        try{await ck(db.from('empresas').update({status:e.status==='ativa'?'suspensa':'ativa'}).eq('id',e.id));await novo()}catch(er){alert(er.message)}}],
+      ...(d?[['Trocar a senha do dono',()=>modal('Nova senha de '+esc(d.email||d.nome),`<label>Nova senha (mínimo 8 caracteres)<input name="pw" value="${senhaAleatoria()}" autocomplete="off"></label>`,async dl=>{
+        const pw=dl.querySelector('[name="pw"]').value;await gestao('trocar_senha',{user_id:d.user_id,senha:pw});alert('Senha trocada. Nova senha: '+pw)},'Trocar')],
+        [d.ativo?'Desativar o login do dono':'Ativar o login do dono',async()=>{try{await gestao('ativar',{user_id:d.user_id,ativo:!d.ativo});await novo()}catch(er){alert(er.message)}}]]:[])]);
+  });
+  $('#patu').onclick=()=>{S.platErro=null;platLoad()};
+  $('#psair').onclick=async()=>{await db.auth.signOut();location.reload()};
 }
 
 /* ===== js/tela-design.js ===== */
