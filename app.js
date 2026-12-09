@@ -1,6 +1,6 @@
 /* ===== js/base.js ===== */
 /* Base: conexão, estado, utilitários de data/texto, ícones e cálculo dos feriados */
-const APP_VERSAO = '18 · 07/12/2026';
+const APP_VERSAO = '20 · 08/12/2026';
 const db = supabase.createClient(CFG.url, CFG.key);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -216,7 +216,12 @@ async function carregaPerfil(){
 // Chama a função do servidor que cria e gerencia logins (criar empresa, criar líder, trocar senha...)
 async function gestao(acao,dados){
   const {data,error}=await db.functions.invoke('gerir-usuarios',{body:{acao,...dados}});
-  if(error){let m='Não foi possível falar com o servidor. Confira se a função gerir-usuarios foi publicada no Supabase.';try{const j=await error.context.json();if(j&&j.erro)m=j.erro}catch{}throw Error(m)}
+  if(error){
+    let m='Não foi possível falar com o servidor. Confira se a função gerir-usuarios foi publicada no Supabase.';
+    try{const r=error.context,j=await r.json();if(j&&j.erro)m=j.erro;else m+=` (resposta ${r.status}${j&&(j.message||j.msg||j.error)?': '+(j.message||j.msg||j.error):''})`}
+    catch{if(error.context&&error.context.status)m+=` (resposta ${error.context.status})`}
+    throw Error(m);
+  }
   if(data&&data.erro)throw Error(data.erro);
   return data;
 }
@@ -280,8 +285,8 @@ function modal(title, body, onSave, label){
 }
 const opts = (list, sel) => list.map(([v,t]) => `<option value="${esc(v)}" ${v===sel?'selected':''}>${esc(t)}</option>`).join('');
 const NAV=[['inicio','Início','home'],['escala','Escala','cal'],['faltas','Faltas','clip'],['func','Equipe','users'],['mais','Mais','more']];
-const SUB={equipes:'Setores e líderes',imprimir:'Imprimir escala',sugestao:'Sugerir escala do mês',horasdev:'Horas devidas',feriados:'Feriados',resumo:'Relatório',conta:'Minha conta',sabados:'Escala dos sábados',ponto:'Folha de ponto',relper:'Relatório por período',design:'Design',ferescala:'Escala dos feriados',saldo:'Saldo de folgas',saldoemp:'Extrato de folgas',historico:'Histórico',backup:'Backup'};
-const BACK={equipes:['mais','Mais'],imprimir:['mais','Mais'],sugestao:['mais','Mais'],horasdev:['inicio','Início'],sabados:['escala','Escala'],ponto:['func','Equipe'],relper:['resumo','Relatório'],saldoemp:['saldo','Saldo de folgas']};
+const SUB={empresa:'Perfil da empresa',equipes:'Setores e líderes',imprimir:'Imprimir escala',sugestao:'Sugerir escala do mês',horasdev:'Horas devidas',feriados:'Feriados',resumo:'Relatório',conta:'Minha conta',sabados:'Escala dos sábados',ponto:'Folha de ponto',relper:'Relatório por período',design:'Design',ferescala:'Escala dos feriados',saldo:'Saldo de folgas',saldoemp:'Extrato de folgas',historico:'Histórico',backup:'Backup'};
+const BACK={empresa:['mais','Mais'],equipes:['mais','Mais'],imprimir:['mais','Mais'],sugestao:['mais','Mais'],horasdev:['inicio','Início'],sabados:['escala','Escala'],ponto:['func','Equipe'],relper:['resumo','Relatório'],saldoemp:['saldo','Saldo de folgas']};
 const bind = {};
 function hdr(t,sub,u){
   const dt=new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'});
@@ -293,7 +298,7 @@ function hdr(t,sub,u){
 }
 function render(){
   const t=S.tab, sub=SUB[t], nav=BACK[t]&&NAV.some(n=>n[0]===BACK[t][0])?BACK[t][0]:sub?'mais':t, u=(S.user&&S.user.user_metadata)||{};
-  const V={inicio:vInicio,escala:vEscala,faltas:vFaltas,func:vFunc,mais:vMais,feriados:vFeriados,resumo:vResumo,conta:vConta,sabados:vSabados,ponto:vPonto,relper:vRelPer,design:vDesign,ferescala:vFerEscala,saldo:vSaldo,saldoemp:vSaldoEmp,horasdev:vHorasDev,sugestao:vSugestao,imprimir:vImprimir,equipes:vEquipes,historico:vHistorico,backup:vBackup};
+  const V={inicio:vInicio,escala:vEscala,faltas:vFaltas,func:vFunc,mais:vMais,feriados:vFeriados,resumo:vResumo,conta:vConta,sabados:vSabados,ponto:vPonto,relper:vRelPer,design:vDesign,ferescala:vFerEscala,saldo:vSaldo,saldoemp:vSaldoEmp,horasdev:vHorasDev,sugestao:vSugestao,imprimir:vImprimir,equipes:vEquipes,empresa:vEmpresa,historico:vHistorico,backup:vBackup};
   $('#app').innerHTML=`${hdr(t,sub,u)}
   ${window.CFG&&CFG.teste?'<div class="ban" style="margin:8px 16px 0">AMBIENTE DE TESTE: dados de mentira, não é o app de verdade</div>':''}<main>${V[t]()}</main>${(t==='faltas'||t==='func')?'<button class="fab" id="fab">+</button>':''}
   <nav class="bn">${NAV.filter(n=>n[0]!=='faltas'||pode('faltas')).map(([k,n,i])=>`<button class="${nav===k?'on':''}" data-t="${k}"><i>${ic(i)}</i>${n}</button>`).join('')}</nav>`;
@@ -355,8 +360,8 @@ bind.inicio=()=>{
   document.querySelectorAll('[data-pd]').forEach(b=>b.onclick=()=>{pendencias()[+b.dataset.pd].ir();render();scrollTo(0,0)});
 };
 function vMais(){
-  const donoSo=['design','backup','equipes'],precisa={sugestao:'escala',sabados:'escala',ferescala:'escala',saldo:'faltas'};
-  return `<div class="card">${[['equipes','users','Setores e líderes','Organize os setores e libere o que cada líder vê'],['imprimir','cal','Imprimir escala','Dia, semana ou mês em PDF e texto'],['sugestao','cal','Sugerir escala do mês','Escala 5x2 a partir do mês anterior'],['sabados','cal','Escala dos sábados','Planeje o mês inteiro'],['ferescala','star','Escala dos feriados','Aberto, fechado ou horário especial'],['feriados','star','Feriados','Nacionais e extras'],['saldo','cal','Saldo de folgas','Dias de folga de cada um, com anotações'],['resumo','chart','Relatório','Tudo do mês para os donos'],['historico','history','Histórico','Veja e restaure o que foi apagado'],['backup','download','Backup','Baixe ou restaure todos os dados'],['design','palette','Design','Cores, foto de topo e logo'],['conta','user','Minha conta','Perfil, senha e instalar app']].filter(([k])=>(k!=='equipes'||(S.mt&&ehDono()))&&!(donoSo.includes(k)&&!ehDono())&&(!precisa[k]||pode(precisa[k]))).map(([k,i,t,d],n)=>`<div class="it" data-go="${k}"><div class="av">${ic(i)}</div><div class="grow"><b>${t}</b><br><small>${d}</small></div>${ic('chev')}</div>`).join('')}
+  const donoSo=['design','backup','equipes','empresa'],precisa={sugestao:'escala',sabados:'escala',ferescala:'escala',saldo:'faltas'};
+  return `<div class="card">${[['empresa','users','Perfil da empresa','Nome, contato e logo da empresa'],['equipes','users','Setores e líderes','Organize os setores e libere o que cada líder vê'],['imprimir','cal','Imprimir escala','Dia, semana ou mês em PDF e texto'],['sugestao','cal','Sugerir escala do mês','Escala 5x2 a partir do mês anterior'],['sabados','cal','Escala dos sábados','Planeje o mês inteiro'],['ferescala','star','Escala dos feriados','Aberto, fechado ou horário especial'],['feriados','star','Feriados','Nacionais e extras'],['saldo','cal','Saldo de folgas','Dias de folga de cada um, com anotações'],['resumo','chart','Relatório','Tudo do mês para os donos'],['historico','history','Histórico','Veja e restaure o que foi apagado'],['backup','download','Backup','Baixe ou restaure todos os dados'],['design','palette','Design','Cores, foto de topo e logo'],['conta','user','Minha conta','Perfil, senha e instalar app']].filter(([k])=>(!['equipes','empresa'].includes(k)||(S.mt&&ehDono()))&&!(donoSo.includes(k)&&!ehDono())&&(!precisa[k]||pode(precisa[k]))).map(([k,i,t,d],n)=>`<div class="it" data-go="${k}"><div class="av">${ic(i)}</div><div class="grow"><b>${t}</b><br><small>${d}</small></div>${ic('chev')}</div>`).join('')}
   <div class="it" id="so"><div class="av t4">${ic('out')}</div><div class="grow"><b>Sair</b></div></div></div><p class="mut" style="text-align:center;margin:10px 0 0"><small>Versão ${APP_VERSAO}</small></p>`;
 }
 bind.mais=()=>{
@@ -1560,6 +1565,50 @@ function ldNovo(){
   },'Criar');
 }
 
+/* ===== js/tela-empresa.js ===== */
+/* Perfil da empresa: nome, contato e logo. O dono edita a dele; a plataforma enxerga e edita qualquer uma. */
+const logoOk=l=>/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(l||'')?l:'';
+// reduz a imagem escolhida (até 192 px) e devolve em texto, mantendo a transparência
+async function logoDeArquivo(f,max=192){
+  if(!f)return null;
+  if(!/^image\/(png|jpeg|webp)$/.test(f.type))throw Error('Use uma imagem PNG, JPG ou WEBP.');
+  const bm=await createImageBitmap(f),k=Math.min(1,max/Math.max(bm.width,bm.height)),w=Math.max(1,Math.round(bm.width*k)),h=Math.max(1,Math.round(bm.height*k)),c=document.createElement('canvas');
+  c.width=w;c.height=h;c.getContext('2d').drawImage(bm,0,0,w,h);
+  let u=c.toDataURL('image/png');if(u.length>150000)u=c.toDataURL('image/jpeg',.85);
+  if(u.length>200000)throw Error('A imagem é muito grande. Escolha uma menor.');
+  return u;
+}
+const avEmpresa=(e,tam)=>{const l=logoOk(e.logo),t=tam?`width:${tam}px;height:${tam}px;`:'';
+  return `<div class="av" style="${t}overflow:hidden;padding:0">${l?`<img src="${l}" alt="" style="width:100%;height:100%;object-fit:contain">`:esc(((e.nome||'?')[0]||'?').toUpperCase())}</div>`};
+const linhasEmpresa=e=>[e.cnpj&&'CNPJ '+e.cnpj,e.telefone,e.email_contato,e.cidade].filter(Boolean).map(esc).join(' · ');
+
+// modo 'dono' grava pela função do banco; modo 'plat' grava direto (só a plataforma pode)
+function empresaForm(e,modo){
+  modal('Dados da empresa',`<label>Nome da empresa<input name="nm" value="${esc(e.nome)}"></label><label>CNPJ (opcional)<input name="cn" value="${esc(e.cnpj)}"></label><label>Telefone<input name="tl" value="${esc(e.telefone)}"></label><label>E-mail de contato<input name="em" type="email" value="${esc(e.email_contato)}"></label><label>Cidade<input name="ci" value="${esc(e.cidade)}"></label>
+    <p class="mut" style="margin:10px 0 6px"><b>Logo</b></p><div style="display:flex;gap:12px;align-items:center">${avEmpresa(e,64).replace('class="av"','class="av" id="lgp"')}<input type="file" name="lg" accept="image/png,image/jpeg,image/webp" style="flex:1"></div>
+    ${logoOk(e.logo)?'<label style="display:flex;gap:10px;align-items:center;padding:8px 0"><input type="checkbox" name="rl"><span>Remover a logo</span></label>':''}`,async d=>{
+    const g=n=>d.querySelector(`[name="${n}"]`),nome=g('nm').value.trim();
+    if(nome.length<2)throw Error('Escreva o nome da empresa.');
+    const arq=g('lg').files[0];let logo;
+    if(arq)logo=await logoDeArquivo(arq);else if(g('rl')&&g('rl').checked)logo='';
+    const dados={nome,cnpj:g('cn').value.trim()||null,telefone:g('tl').value.trim()||null,email_contato:g('em').value.trim()||null,cidade:g('ci').value.trim()||null};
+    if(modo==='plat'){if(logo!==undefined)dados.logo=logo||null;await ck(db.from('empresas').update(dados).eq('id',e.id))}
+    else{const r=await db.rpc('atualizar_empresa',{p_nome:dados.nome,p_cnpj:dados.cnpj,p_telefone:dados.telefone,p_email:dados.email_contato,p_cidade:dados.cidade,p_logo:logo===undefined?null:logo});
+      if(r.error)throw Error(/does not exist|schema cache|Could not find/i.test(r.error.message)?'Para editar os dados da empresa, rode a migração 012 no Supabase (SQL Editor; veja o README).':r.error.message);S.perfilOk=false}
+  });
+  const f=document.querySelector('dialog [name="lg"]');
+  if(f)f.onchange=async()=>{try{const u=await logoDeArquivo(f.files[0]),p=document.querySelector('#lgp');if(u&&p)p.innerHTML=`<img src="${u}" alt="" style="width:100%;height:100%;object-fit:contain">`}catch(er){alert(er.message);f.value=''}};
+}
+
+function vEmpresa(){
+  if(!S.mt||!S.empresa)return '<div class="card mut">Disponível depois da migração 009.</div>';
+  const e=S.empresa;
+  return `<div class="card"><div style="display:flex;gap:14px;align-items:center">${avEmpresa(e,72)}<div class="grow"><b style="font-size:18px">${esc(e.nome)}</b><br><small class="mut">${linhasEmpresa(e)||'Sem dados de contato ainda'}</small></div></div>
+    <button id="emped" style="width:100%;margin-top:14px">Editar dados da empresa</button></div>
+  <div class="card mut"><small>Estas informações também aparecem para quem administra o aplicativo.</small></div>`;
+}
+bind.empresa=()=>{if(S.mt&&S.empresa)$('#emped').onclick=()=>{if(!ehDono())return semPermissao();empresaForm(S.empresa,'dono')}};
+
 /* ===== js/tela-plataforma.js ===== */
 /* Painel da plataforma (dono do aplicativo): cadastra empresas e o login do dono de cada uma */
 async function platLoad(){
@@ -1572,7 +1621,7 @@ function renderPlat(){
   ${window.CFG&&CFG.teste?'<div class="ban" style="margin:8px 16px 0">AMBIENTE DE TESTE: dados de mentira, não é o app de verdade</div>':''}
   <main>${S.platErro?`<div class="card"><b>Não foi possível carregar</b><p class="mut" style="margin:4px 0 0"><small>${esc(S.platErro)}</small></p></div>`:''}
   <div class="card"><div class="row" style="margin:0"><b class="grow">${E.length} ${E.length===1?'empresa':'empresas'}</b><button class="sm" id="pnova">+ Nova empresa</button></div>
-  ${E.map(e=>`<div class="it" data-pe="${e.id}"><div class="av">${esc((e.nome[0]||'?').toUpperCase())}</div><div class="grow"><b>${esc(e.nome)}</b> ${e.status==='ativa'?'<span class="tag ok">ativa</span>':'<span class="tag warn">suspensa</span>'}<br><small>${e.donos.length?'Dono: '+esc(e.donos.map(d=>d.email||d.nome).join(', ')):'Sem dono'} · ${e.n_funcionarios} funcionários · ${e.n_lideres} líderes</small></div>${ic('chev')}</div>`).join('')||'<p class="mut" style="margin:10px 0 0">Nenhuma empresa ainda. Toque em + Nova empresa.</p>'}</div>
+  ${E.map(e=>`<div class="it" data-pe="${e.id}">${avEmpresa(e)}<div class="grow"><b>${esc(e.nome)}</b> ${e.status==='ativa'?'<span class="tag ok">ativa</span>':'<span class="tag warn">suspensa</span>'}<br><small>${e.donos.length?'Dono: '+esc(e.donos.map(d=>d.email||d.nome).join(', ')):'Sem dono'} · ${e.n_funcionarios} funcionários · ${e.n_lideres} líderes</small>${linhasEmpresa(e)?`<br><small class="mut">${linhasEmpresa(e)}</small>`:''}</div>${ic('chev')}</div>`).join('')||'<p class="mut" style="margin:10px 0 0">Nenhuma empresa ainda. Toque em + Nova empresa.</p>'}</div>
   <div class="card"><button class="ghost" id="patu" style="width:100%">Atualizar</button><button class="ghost" id="psair" style="width:100%;margin-top:8px">Sair</button></div>
   <p class="mut" style="text-align:center;margin:10px 0 0"><small>Versão ${APP_VERSAO}</small></p></main>`;
   $('#pnova').onclick=()=>modal('Nova empresa',`<label>Nome da empresa<input name="nm"></label><label>Nome do dono<input name="dn"></label><label>E-mail do dono (é o login dele)<input name="em" type="email" autocomplete="off"></label><label>Senha inicial (anote e envie ao dono)<input name="pw" value="${senhaAleatoria()}" autocomplete="off"></label><p class="mut" style="margin:0"><small>O dono entra com esse e-mail e senha e pode trocar a senha em Mais &gt; Minha conta.</small></p>`,async d=>{
@@ -1584,12 +1633,17 @@ function renderPlat(){
   document.querySelectorAll('[data-pe]').forEach(b=>b.onclick=()=>{
     const e=S.empPlat.find(x=>x.id===b.dataset.pe),d=e.donos[0],novo=async()=>{S.platErro=null;const r=await gestao('listar_empresas',{});S.empPlat=r.empresas||[];renderPlat()};
     sheet(esc(e.nome),[
+      ['Editar dados da empresa',()=>empresaForm(e,'plat')],
       [e.status==='ativa'?'Suspender empresa (bloqueia o acesso de todos)':'Reativar empresa',async()=>{
         if(e.status==='ativa'&&!confirm(`Suspender ${e.nome}? Ninguém dessa empresa consegue entrar até você reativar.`))return;
         try{await ck(db.from('empresas').update({status:e.status==='ativa'?'suspensa':'ativa'}).eq('id',e.id));await novo()}catch(er){alert(er.message)}}],
       ...(d?[['Trocar a senha do dono',()=>modal('Nova senha de '+esc(d.email||d.nome),`<label>Nova senha (mínimo 8 caracteres)<input name="pw" value="${senhaAleatoria()}" autocomplete="off"></label>`,async dl=>{
         const pw=dl.querySelector('[name="pw"]').value;await gestao('trocar_senha',{user_id:d.user_id,senha:pw});alert('Senha trocada. Nova senha: '+pw)},'Trocar')],
-        [d.ativo?'Desativar o login do dono':'Ativar o login do dono',async()=>{try{await gestao('ativar',{user_id:d.user_id,ativo:!d.ativo});await novo()}catch(er){alert(er.message)}}]]:[])]);
+        [d.ativo?'Desativar o login do dono':'Ativar o login do dono',async()=>{try{await gestao('ativar',{user_id:d.user_id,ativo:!d.ativo});await novo()}catch(er){alert(er.message)}}]]:[]),
+      ['Excluir empresa',async()=>{
+        if(!confirm(`Excluir ${e.nome} para sempre?\n\nIsso apaga a empresa, os ${e.n_funcionarios} funcionários, todas as escalas e faltas e os logins do dono e dos líderes. Não dá para desfazer.\n\nPara só bloquear o acesso, use Suspender.`))return;
+        const nm=prompt(`Para confirmar, escreva o nome da empresa exatamente assim:\n${e.nome}`);if(nm===null)return;
+        try{await gestao('excluir_empresa',{empresa_id:e.id,confirmar:nm});await novo()}catch(er){alert(er.message)}},'red']]);
   });
   $('#patu').onclick=()=>{S.platErro=null;platLoad()};
   $('#psair').onclick=async()=>{await db.auth.signOut();location.reload()};
