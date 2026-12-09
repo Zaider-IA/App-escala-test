@@ -1,6 +1,6 @@
 /* ===== js/base.js ===== */
 /* Base: conexão, estado, utilitários de data/texto, ícones e cálculo dos feriados */
-const APP_VERSAO = '20 · 08/12/2026';
+const APP_VERSAO = '21 · 09/12/2026';
 const db = supabase.createClient(CFG.url, CFG.key);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -194,6 +194,7 @@ const pode=p=>{if(!S.mt||!S.perfil)return true;if(S.perfil.papel==='dono')return
 const semPermissao=()=>{alert('Você não tem permissão para fazer isso. Peça ao dono da empresa para liberar.')};
 const nomeEquipe=id=>{const q=(S.equipes||[]).find(x=>x.id===id);return q?q.nome:''};
 function bloqueio(msg){
+  document.body.classList.remove('side');
   $('#app').innerHTML=`<main><div class="card" style="max-width:380px;margin:40px auto"><h1>Sem acesso</h1><p>${msg}</p><button class="ghost" id="sair" style="width:100%">Sair</button></div></main>`;
   $('#sair').onclick=async()=>{await db.auth.signOut();location.reload()};
 }
@@ -296,13 +297,18 @@ function hdr(t,sub,u){
   const tit={escala:'Escala',faltas:'Faltas',func:'Equipe',mais:'Mais'};
   return `<div class="hd"><div class="hd-in"><div>${sub?`<button class="bk" id="bk">‹ ${(BACK[t]||['mais','Mais'])[1]}</button><br>`:''}<small>${dt}</small><h1>${sub||tit[t]}</h1></div></div></div>`;
 }
+// Atalhos que aparecem na barra lateral no computador (no celular ficam escondidos; lá existe o menu Mais)
+const DESK=[['resumo','Relatório','chart'],['imprimir','Imprimir escala','download'],['sugestao','Sugerir escala','cal'],['sabados','Escala dos sábados','cal'],['ferescala','Escala dos feriados','star'],['feriados','Feriados','star'],['saldo','Saldo de folgas','cal'],['horasdev','Horas devidas','clock'],['equipes','Setores e líderes','users'],['empresa','Perfil da empresa','user'],['historico','Histórico','history'],['design','Design','palette'],['backup','Backup','download'],['conta','Minha conta','user']];
+const deskOk=k=>{const donoSo=['design','backup','equipes','empresa'],precisa={sugestao:'escala',sabados:'escala',ferescala:'escala',saldo:'faltas'};return (!['equipes','empresa'].includes(k)||(S.mt&&ehDono()))&&!(donoSo.includes(k)&&!ehDono())&&(!precisa[k]||pode(precisa[k]))};
 function render(){
+  document.body.classList.add('side');
   const t=S.tab, sub=SUB[t], nav=BACK[t]&&NAV.some(n=>n[0]===BACK[t][0])?BACK[t][0]:sub?'mais':t, u=(S.user&&S.user.user_metadata)||{};
   const V={inicio:vInicio,escala:vEscala,faltas:vFaltas,func:vFunc,mais:vMais,feriados:vFeriados,resumo:vResumo,conta:vConta,sabados:vSabados,ponto:vPonto,relper:vRelPer,design:vDesign,ferescala:vFerEscala,saldo:vSaldo,saldoemp:vSaldoEmp,horasdev:vHorasDev,sugestao:vSugestao,imprimir:vImprimir,equipes:vEquipes,empresa:vEmpresa,historico:vHistorico,backup:vBackup};
   $('#app').innerHTML=`${hdr(t,sub,u)}
-  ${window.CFG&&CFG.teste?'<div class="ban" style="margin:8px 16px 0">AMBIENTE DE TESTE: dados de mentira, não é o app de verdade</div>':''}<main>${V[t]()}</main>${(t==='faltas'||t==='func')?'<button class="fab" id="fab">+</button>':''}
-  <nav class="bn">${NAV.filter(n=>n[0]!=='faltas'||pode('faltas')).map(([k,n,i])=>`<button class="${nav===k?'on':''}" data-t="${k}"><i>${ic(i)}</i>${n}</button>`).join('')}</nav>`;
-  document.querySelectorAll('.bn button').forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;render();scrollTo(0,0)});
+  ${window.CFG&&CFG.teste?'<div class="ban" style="margin:8px 16px 0">AMBIENTE DE TESTE: dados de mentira, não é o app de verdade</div>':''}<main class="t-${t}">${V[t]()}</main>${(t==='faltas'||t==='func')?'<button class="fab" id="fab">+</button>':''}
+  <nav class="bn"><div class="sbh">${S.empresa&&logoOk(S.empresa.logo)?`<img src="${logoOk(S.empresa.logo)}" alt="">`:(DS.logo?`<img src="${DS.logo}" alt="">`:'')}<b>${esc((S.empresa&&S.empresa.nome)||DS.nome||'Escala da Equipe')}</b><small>${esc(u.nome||'')}</small></div>${NAV.filter(n=>n[0]!=='faltas'||pode('faltas')).map(([k,n,i])=>`<button class="${nav===k?'on':''}" data-t="${k}"><i>${ic(i)}</i>${n}</button>`).join('')}<div class="sbl">Mais opções</div>${DESK.filter(([k])=>deskOk(k)).map(([k,n,i])=>`<button class="dk ${t===k?'on':''}" data-t="${k}"><i>${ic(i)}</i>${n}</button>`).join('')}<button class="dk" id="dksair"><i>${ic('out')}</i>Sair</button></nav>`;
+  document.querySelectorAll('.bn button[data-t]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;render();scrollTo(0,0)});
+  if($('#dksair'))$('#dksair').onclick=async()=>{await db.auth.signOut();location.reload()};
   if($('#bk'))$('#bk').onclick=()=>{S.tab=(BACK[t]||['mais'])[0];render()};
   if($('#fab'))$('#fab').onclick=()=>t==='faltas'?faltaForm(null):empForm(null);
   bind[t]&&bind[t]();if($('#nosat'))$('#nosat').onclick=semSabadoFixo;
@@ -1616,6 +1622,7 @@ async function platLoad(){
   renderPlat();
 }
 function renderPlat(){
+  document.body.classList.remove('side');
   const E=S.empPlat||[];
   $('#app').innerHTML=`<div class="hd"><div class="hd-in"><div><small>Plataforma</small><h1>Empresas</h1></div></div></div>
   ${window.CFG&&CFG.teste?'<div class="ban" style="margin:8px 16px 0">AMBIENTE DE TESTE: dados de mentira, não é o app de verdade</div>':''}
