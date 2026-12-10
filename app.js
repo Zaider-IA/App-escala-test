@@ -1,6 +1,7 @@
 /* ===== js/base.js ===== */
 /* Base: conexão, estado, utilitários de data/texto, ícones e cálculo dos feriados */
-const APP_VERSAO = '21 · 09/12/2026';
+let GLOBAL = false;   // true quando existe o design global da plataforma (migração 013)
+const APP_VERSAO = '22 · 10/12/2026';
 const db = supabase.createClient(CFG.url, CFG.key);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -204,7 +205,7 @@ async function carregaPerfil(){
   if(pf.error)return true; // sem a migração 009: tudo como antes
   S.mt=true;
   if(!pf.data){bloqueio('Seu login ainda não está ligado a uma empresa. Peça ao dono da empresa para liberar o seu acesso.');return false}
-  S.perfil=pf.data;
+  S.perfil=pf.data;temaDaConta();
   if(!pf.data.ativo){bloqueio('Seu acesso está desativado. Fale com o dono da empresa.');return false}
   if(pf.data.papel==='plataforma'){S.plat=true;return true}
   const dono=pf.data.papel==='dono';
@@ -292,21 +293,21 @@ const bind = {};
 function hdr(t,sub,u){
   const dt=new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'});
   const lk=()=>{const p=(DS.nome||'').trim().split(/\s+/),l1=p.shift()||'',l2=p.join(' ');return `<div class="mf"><b>${esc(l1)}</b>${l2?`<b>${esc(l2)}</b>`:''}${DS.sub?`<i>${esc(DS.sub)}</i>`:''}</div>`};
-  const logo=DS.logo?`<img class="logo" src="${DS.logo}" alt="logo">`:(DS.nome?lk():'');
-  if(t==='inicio')return `<div class="hd big"><div class="hd-in"><div><small>${dt}</small><h1>Olá, <span class="acc">${esc(u.nome||'gerente')}</span></h1><p>${esc(DS.frase)}</p></div>${logo}</div></div>`;
+  const logo=GLOBAL?marcaApp():DS.logo?`<img class="logo" src="${DS.logo}" alt="logo">`:(DS.nome?lk():'');
+  if(t==='inicio')return `<div class="hd big"><div class="hd-in"><div><small>${dt}</small><h1>Olá, <span class="acc">${esc(u.nome||'gerente')}</span></h1><p>${esc(GLOBAL?((S.empresa&&S.empresa.nome)||GL.nome):DS.frase)}</p></div>${logo}</div></div>`;
   const tit={escala:'Escala',faltas:'Faltas',func:'Equipe',mais:'Mais'};
   return `<div class="hd"><div class="hd-in"><div>${sub?`<button class="bk" id="bk">‹ ${(BACK[t]||['mais','Mais'])[1]}</button><br>`:''}<small>${dt}</small><h1>${sub||tit[t]}</h1></div></div></div>`;
 }
 // Atalhos que aparecem na barra lateral no computador (no celular ficam escondidos; lá existe o menu Mais)
 const DESK=[['resumo','Relatório','chart'],['imprimir','Imprimir escala','download'],['sugestao','Sugerir escala','cal'],['sabados','Escala dos sábados','cal'],['ferescala','Escala dos feriados','star'],['feriados','Feriados','star'],['saldo','Saldo de folgas','cal'],['horasdev','Horas devidas','clock'],['equipes','Setores e líderes','users'],['empresa','Perfil da empresa','user'],['historico','Histórico','history'],['design','Design','palette'],['backup','Backup','download'],['conta','Minha conta','user']];
-const deskOk=k=>{const donoSo=['design','backup','equipes','empresa'],precisa={sugestao:'escala',sabados:'escala',ferescala:'escala',saldo:'faltas'};return (!['equipes','empresa'].includes(k)||(S.mt&&ehDono()))&&!(donoSo.includes(k)&&!ehDono())&&(!precisa[k]||pode(precisa[k]))};
+const deskOk=k=>{if(k==='design'&&GLOBAL)return false;const donoSo=['design','backup','equipes','empresa'],precisa={sugestao:'escala',sabados:'escala',ferescala:'escala',saldo:'faltas'};return (!['equipes','empresa'].includes(k)||(S.mt&&ehDono()))&&!(donoSo.includes(k)&&!ehDono())&&(!precisa[k]||pode(precisa[k]))};
 function render(){
   document.body.classList.add('side');
   const t=S.tab, sub=SUB[t], nav=BACK[t]&&NAV.some(n=>n[0]===BACK[t][0])?BACK[t][0]:sub?'mais':t, u=(S.user&&S.user.user_metadata)||{};
   const V={inicio:vInicio,escala:vEscala,faltas:vFaltas,func:vFunc,mais:vMais,feriados:vFeriados,resumo:vResumo,conta:vConta,sabados:vSabados,ponto:vPonto,relper:vRelPer,design:vDesign,ferescala:vFerEscala,saldo:vSaldo,saldoemp:vSaldoEmp,horasdev:vHorasDev,sugestao:vSugestao,imprimir:vImprimir,equipes:vEquipes,empresa:vEmpresa,historico:vHistorico,backup:vBackup};
   $('#app').innerHTML=`${hdr(t,sub,u)}
   ${window.CFG&&CFG.teste?'<div class="ban" style="margin:8px 16px 0">AMBIENTE DE TESTE: dados de mentira, não é o app de verdade</div>':''}<main class="t-${t}">${V[t]()}</main>${(t==='faltas'||t==='func')?'<button class="fab" id="fab">+</button>':''}
-  <nav class="bn"><div class="sbh">${S.empresa&&logoOk(S.empresa.logo)?`<img src="${logoOk(S.empresa.logo)}" alt="">`:(DS.logo?`<img src="${DS.logo}" alt="">`:'')}<b>${esc((S.empresa&&S.empresa.nome)||DS.nome||'Escala da Equipe')}</b><small>${esc(u.nome||'')}</small></div>${NAV.filter(n=>n[0]!=='faltas'||pode('faltas')).map(([k,n,i])=>`<button class="${nav===k?'on':''}" data-t="${k}"><i>${ic(i)}</i>${n}</button>`).join('')}<div class="sbl">Mais opções</div>${DESK.filter(([k])=>deskOk(k)).map(([k,n,i])=>`<button class="dk ${t===k?'on':''}" data-t="${k}"><i>${ic(i)}</i>${n}</button>`).join('')}<button class="dk" id="dksair"><i>${ic('out')}</i>Sair</button></nav>`;
+  <nav class="bn"><div class="sbh">${GLOBAL?marcaApp():''}${S.empresa&&logoOk(S.empresa.logo)?`<img src="${logoOk(S.empresa.logo)}" alt="">`:(!GLOBAL&&DS.logo?`<img src="${DS.logo}" alt="">`:'')}<b>${esc((S.empresa&&S.empresa.nome)||DS.nome||'Escala da Equipe')}</b><small>${esc(u.nome||'')}</small></div>${NAV.filter(n=>n[0]!=='faltas'||pode('faltas')).map(([k,n,i])=>`<button class="${nav===k?'on':''}" data-t="${k}"><i>${ic(i)}</i>${n}</button>`).join('')}<div class="sbl">Mais opções</div>${DESK.filter(([k])=>deskOk(k)).map(([k,n,i])=>`<button class="dk ${t===k?'on':''}" data-t="${k}"><i>${ic(i)}</i>${n}</button>`).join('')}<button class="dk" id="dksair"><i>${ic('out')}</i>Sair</button></nav>`;
   document.querySelectorAll('.bn button[data-t]').forEach(b=>b.onclick=()=>{S.tab=b.dataset.t;render();scrollTo(0,0)});
   if($('#dksair'))$('#dksair').onclick=async()=>{await db.auth.signOut();location.reload()};
   if($('#bk'))$('#bk').onclick=()=>{S.tab=(BACK[t]||['mais'])[0];render()};
@@ -367,7 +368,7 @@ bind.inicio=()=>{
 };
 function vMais(){
   const donoSo=['design','backup','equipes','empresa'],precisa={sugestao:'escala',sabados:'escala',ferescala:'escala',saldo:'faltas'};
-  return `<div class="card">${[['empresa','users','Perfil da empresa','Nome, contato e logo da empresa'],['equipes','users','Setores e líderes','Organize os setores e libere o que cada líder vê'],['imprimir','cal','Imprimir escala','Dia, semana ou mês em PDF e texto'],['sugestao','cal','Sugerir escala do mês','Escala 5x2 a partir do mês anterior'],['sabados','cal','Escala dos sábados','Planeje o mês inteiro'],['ferescala','star','Escala dos feriados','Aberto, fechado ou horário especial'],['feriados','star','Feriados','Nacionais e extras'],['saldo','cal','Saldo de folgas','Dias de folga de cada um, com anotações'],['resumo','chart','Relatório','Tudo do mês para os donos'],['historico','history','Histórico','Veja e restaure o que foi apagado'],['backup','download','Backup','Baixe ou restaure todos os dados'],['design','palette','Design','Cores, foto de topo e logo'],['conta','user','Minha conta','Perfil, senha e instalar app']].filter(([k])=>(!['equipes','empresa'].includes(k)||(S.mt&&ehDono()))&&!(donoSo.includes(k)&&!ehDono())&&(!precisa[k]||pode(precisa[k]))).map(([k,i,t,d],n)=>`<div class="it" data-go="${k}"><div class="av">${ic(i)}</div><div class="grow"><b>${t}</b><br><small>${d}</small></div>${ic('chev')}</div>`).join('')}
+  return `<div class="card">${[['empresa','users','Perfil da empresa','Nome, contato e logo da empresa'],['equipes','users','Setores e líderes','Organize os setores e libere o que cada líder vê'],['imprimir','cal','Imprimir escala','Dia, semana ou mês em PDF e texto'],['sugestao','cal','Sugerir escala do mês','Escala 5x2 a partir do mês anterior'],['sabados','cal','Escala dos sábados','Planeje o mês inteiro'],['ferescala','star','Escala dos feriados','Aberto, fechado ou horário especial'],['feriados','star','Feriados','Nacionais e extras'],['saldo','cal','Saldo de folgas','Dias de folga de cada um, com anotações'],['resumo','chart','Relatório','Tudo do mês para os donos'],['historico','history','Histórico','Veja e restaure o que foi apagado'],['backup','download','Backup','Baixe ou restaure todos os dados'],['design','palette','Design','Cores, foto de topo e logo'],['conta','user','Minha conta','Perfil, senha e instalar app']].filter(([k])=>(k!=='design'||!GLOBAL)&&(!['equipes','empresa'].includes(k)||(S.mt&&ehDono()))&&!(donoSo.includes(k)&&!ehDono())&&(!precisa[k]||pode(precisa[k]))).map(([k,i,t,d],n)=>`<div class="it" data-go="${k}"><div class="av">${ic(i)}</div><div class="grow"><b>${t}</b><br><small>${d}</small></div>${ic('chev')}</div>`).join('')}
   <div class="it" id="so"><div class="av t4">${ic('out')}</div><div class="grow"><b>Sair</b></div></div></div><p class="mut" style="text-align:center;margin:10px 0 0"><small>Versão ${APP_VERSAO}</small></p>`;
 }
 bind.mais=()=>{
@@ -1624,11 +1625,13 @@ async function platLoad(){
 function renderPlat(){
   document.body.classList.remove('side');
   const E=S.empPlat||[];
-  $('#app').innerHTML=`<div class="hd"><div class="hd-in"><div><small>Plataforma</small><h1>Empresas</h1></div></div></div>
+  $('#app').innerHTML=`<div class="hd"><div class="hd-in"><div><small>Plataforma</small><h1>Empresas</h1></div>${GLOBAL?marcaApp():''}</div></div>
   ${window.CFG&&CFG.teste?'<div class="ban" style="margin:8px 16px 0">AMBIENTE DE TESTE: dados de mentira, não é o app de verdade</div>':''}
   <main>${S.platErro?`<div class="card"><b>Não foi possível carregar</b><p class="mut" style="margin:4px 0 0"><small>${esc(S.platErro)}</small></p></div>`:''}
   <div class="card"><div class="row" style="margin:0"><b class="grow">${E.length} ${E.length===1?'empresa':'empresas'}</b><button class="sm" id="pnova">+ Nova empresa</button></div>
   ${E.map(e=>`<div class="it" data-pe="${e.id}">${avEmpresa(e)}<div class="grow"><b>${esc(e.nome)}</b> ${e.status==='ativa'?'<span class="tag ok">ativa</span>':'<span class="tag warn">suspensa</span>'}<br><small>${e.donos.length?'Dono: '+esc(e.donos.map(d=>d.email||d.nome).join(', ')):'Sem dono'} · ${e.n_funcionarios} funcionários · ${e.n_lideres} líderes</small>${linhasEmpresa(e)?`<br><small class="mut">${linhasEmpresa(e)}</small>`:''}</div>${ic('chev')}</div>`).join('')||'<p class="mut" style="margin:10px 0 0">Nenhuma empresa ainda. Toque em + Nova empresa.</p>'}</div>
+  ${cartaoTema()}
+  ${GLOBAL?'<div class="card"><b>Design do aplicativo</b><p class="mut" style="margin:4px 0 10px"><small>Vale para todas as empresas. Só você altera.</small></p><button id="pdes" style="width:100%">Editar o design</button></div>':''}
   <div class="card"><button class="ghost" id="patu" style="width:100%">Atualizar</button><button class="ghost" id="psair" style="width:100%;margin-top:8px">Sair</button></div>
   <p class="mut" style="text-align:center;margin:10px 0 0"><small>Versão ${APP_VERSAO}</small></p></main>`;
   $('#pnova').onclick=()=>modal('Nova empresa',`<label>Nome da empresa<input name="nm"></label><label>Nome do dono<input name="dn"></label><label>E-mail do dono (é o login dele)<input name="em" type="email" autocomplete="off"></label><label>Senha inicial (anote e envie ao dono)<input name="pw" value="${senhaAleatoria()}" autocomplete="off"></label><p class="mut" style="margin:0"><small>O dono entra com esse e-mail e senha e pode trocar a senha em Mais &gt; Minha conta.</small></p>`,async d=>{
@@ -1652,8 +1655,31 @@ function renderPlat(){
         const nm=prompt(`Para confirmar, escreva o nome da empresa exatamente assim:\n${e.nome}`);if(nm===null)return;
         try{await gestao('excluir_empresa',{empresa_id:e.id,confirmar:nm});await novo()}catch(er){alert(er.message)}},'red']]);
   });
+  ligaTema(renderPlat);
+  if($('#pdes'))$('#pdes').onclick=designApp;
   $('#patu').onclick=()=>{S.platErro=null;platLoad()};
   $('#psair').onclick=async()=>{await db.auth.signOut();location.reload()};
+}
+
+// Design global do aplicativo (só a plataforma)
+function designApp(){
+  modal('Design do aplicativo',`<label>Nome do aplicativo<input name="nm" value="${esc(GL.nome)}"></label>
+    <p class="mut" style="margin:10px 0 6px"><b>Logo do aplicativo</b> <small>(PNG com fundo transparente)</small></p><div style="display:flex;gap:12px;align-items:center"><div class="av" id="glp" style="width:64px;height:64px;overflow:hidden;padding:0;background:#0003">${logoOk(GL.logo)?`<img src="${GL.logo}" alt="" style="width:100%;height:100%;object-fit:contain">`:''}</div><input type="file" name="lg" accept="image/png,image/jpeg,image/webp" style="flex:1"></div>
+    ${logoOk(GL.logo)?'<label style="display:flex;gap:10px;align-items:center;padding:8px 0"><input type="checkbox" name="rl"><span>Remover a logo</span></label>':''}
+    <p class="mut" style="margin:10px 0 6px"><b>Cores da marca</b></p>
+    ${[['fundo','Fundo escuro'],['azul','Azul principal'],['ciano','Ciano'],['turquesa','Turquesa'],['branco','Texto claro']].map(([k,t])=>`<label style="display:flex;gap:12px;align-items:center;justify-content:space-between"><span>${t}</span><input type="color" name="c_${k}" value="${GL[k]}"></label>`).join('')}
+    <label style="display:flex;gap:10px;align-items:center;padding:10px 0 0"><input type="checkbox" name="pd"><span>Voltar para as cores padrão da Zaider IA</span></label>`,async d=>{
+    const g=n=>d.querySelector(`[name="${n}"]`),nome=g('nm').value.trim();
+    if(nome.length<2)throw Error('Escreva o nome do aplicativo.');
+    const padrao=g('pd').checked,arq=g('lg').files[0];
+    let logo=GL.logo;if(arq)logo=await logoDeArquivo(arq,400);else if(g('rl')&&g('rl').checked)logo='';
+    const novo={nome,logo:logo||'',...Object.fromEntries(['fundo','azul','ciano','turquesa','branco'].map(k=>[k,padrao?GL0[k]:g('c_'+k).value]))};
+    const r=await db.from('config_global').upsert({id:1,dados:novo,atualizado_em:new Date().toISOString()});
+    if(r.error)throw Error(r.error.message);
+    GL={...GL0,...novo};aplicaIdentidade();renderPlat();
+  });
+  const f=document.querySelector('dialog [name="lg"]');
+  if(f)f.onchange=async()=>{try{const u=await logoDeArquivo(f.files[0],400),p=document.querySelector('#glp');if(u&&p)p.innerHTML=`<img src="${u}" alt="" style="width:100%;height:100%;object-fit:contain">`}catch(er){alert(er.message);f.value=''}};
 }
 
 /* ===== js/tela-design.js ===== */
@@ -1684,6 +1710,7 @@ async function carregaDS(){
 const lum=h=>{const n=parseInt(h.slice(1),16);return (0.2126*(n>>16&255)+0.7152*(n>>8&255)+0.0722*(n&255))/255};
 function blobUrl(d){const [h,b]=d.split(','),mime=(h.match(/:(.*?);/)||[])[1]||'image/jpeg',bin=atob(b),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return URL.createObjectURL(new Blob([a],{type:mime}))}
 function aplicaTema(){
+  if(GLOBAL){aplicaIdentidade();return}
   const r=document.documentElement.style,c=DS.cores;
   ['pri','bg','card','mut','ink','ok','info','bad'].forEach(k=>r.setProperty('--'+k,c[k]));
   r.setProperty('--onpri',lum(c.pri)>.62?'#111111':'#ffffff');
@@ -1744,6 +1771,49 @@ bind.design=()=>{
   $('#dres').onclick=()=>{DS.cores={...TEMA0};aplicaTema();salvarDS();render()};
 };
 
+/* ===== js/identidade.js ===== */
+/* Identidade Zaider IA e temas (claro, escuro e igual ao sistema).
+   Sem a migração 013 o app segue com o design antigo; com ela, o design é global e só a plataforma altera. */
+const GL0={nome:'Zaider IA',logo:'',fundo:'#050814',azul:'#075BFF',ciano:'#00D9E8',turquesa:'#00E6B8',branco:'#F5F7FF'};
+let GL={...GL0};
+const mixHex=(a,b,t)=>{const x=parseInt(a.slice(1),16),y=parseInt(b.slice(1),16),f=s=>Math.round(((x>>s)&255)*(1-t)+((y>>s)&255)*t);return '#'+[16,8,0].map(s=>f(s).toString(16).padStart(2,'0')).join('')};
+const hexOk=h=>/^#[0-9a-fA-F]{6}$/.test(h||'');
+const modoTema=()=>{try{const m=localStorage.getItem('escala_tema');return ['claro','escuro','sistema'].includes(m)?m:'sistema'}catch{return 'sistema'}};
+const modoReal=()=>{const m=modoTema();return m==='sistema'?(matchMedia('(prefers-color-scheme: light)').matches?'claro':'escuro'):m};
+function paletaZ(modo){
+  if(modo==='claro')return {pri:GL.azul,bg:'#F3F6FD',card:'#FFFFFF',mut:'#5B6785',ink:'#0B1230',ok:'#059F86',info:'#0A8FA3',bad:'#D92D4F',warn:'#B7791F',ac2:'#0A8FA3',ac3:'#059F86'};
+  return {pri:mixHex(GL.azul,'#FFFFFF',.14),bg:GL.fundo,card:mixHex(GL.fundo,'#FFFFFF',.07),mut:mixHex(GL.branco,GL.fundo,.42),ink:GL.branco,ok:GL.turquesa,info:GL.ciano,bad:'#FF6B85',warn:'#F5B642',ac2:GL.ciano,ac3:GL.turquesa};
+}
+function aplicaIdentidade(){
+  if(!GLOBAL)return aplicaTema();
+  const r=document.documentElement,m=modoReal(),c=paletaZ(m);
+  r.dataset.id='zaider';r.dataset.tema=m;
+  for(const k of ['pri','bg','card','mut','ink','ok','info','bad','warn','ac2','ac3'])r.style.setProperty('--'+k,c[k]);
+  r.style.setProperty('--onpri',lum(c.pri)>.62?'#111111':'#ffffff');r.style.setProperty('--foto','none');
+  r.style.colorScheme=m==='claro'?'light':'dark';
+  const mt=document.querySelector('meta[name=theme-color]');if(mt)mt.content=c.bg;
+}
+async function carregaGlobal(){
+  try{const r=await db.from('config_global').select('dados').eq('id',1).maybeSingle();
+    if(r.error)GLOBAL=false;else{GLOBAL=true;const d=(r.data&&r.data.dados)||{};GL={...GL0,...d};['fundo','azul','ciano','turquesa','branco'].forEach(k=>{if(!hexOk(GL[k]))GL[k]=GL0[k]});GL.logo=logoOk(GL.logo)}
+  }catch{GLOBAL=false}
+  aplicaIdentidade();
+}
+matchMedia('(prefers-color-scheme: light)').addEventListener('change',()=>{if(modoTema()==='sistema')aplicaIdentidade()});
+async function definirTema(m){
+  try{localStorage.setItem('escala_tema',m)}catch{}
+  aplicaIdentidade();
+  if(S.perfil)S.perfil.tema=m;
+  if(S.mt){try{await db.rpc('definir_meu_tema',{p_tema:m})}catch{}}
+}
+// o tema salvo na conta vale em qualquer aparelho
+function temaDaConta(){if(S.perfil&&S.perfil.tema&&S.perfil.tema!==modoTema()){try{localStorage.setItem('escala_tema',S.perfil.tema)}catch{}aplicaIdentidade()}}
+// marca do aplicativo (logo da plataforma ou o nome em degradê)
+const marcaApp=()=>{const l=logoOk(GL.logo);if(l)return `<img class="logo" src="${l}" alt="${esc(GL.nome)}">`;const p=String(GL.nome||'Zaider IA').trim().split(/\s+/),a=p.shift()||'',b=p.join(' ');return `<span class="wm">${esc(a)}${b?` <b>${esc(b)}</b>`:''}</span>`};
+// seletor de aparência (Minha conta e painel da plataforma)
+const cartaoTema=()=>{if(!GLOBAL)return '';const m=modoTema();return `<div class="card"><h3 style="margin-top:0">Aparência</h3><p class="mut" style="margin:0 0 10px"><small>Vale na hora e fica salvo na sua conta.</small></p><div class="seg">${[['claro','Claro'],['escuro','Escuro'],['sistema','Igual ao sistema']].map(([k,t])=>`<button class="${m===k?'on':'ghost'}" data-tm="${k}">${t}</button>`).join('')}</div></div>`};
+const ligaTema=fn=>document.querySelectorAll('[data-tm]').forEach(b=>b.onclick=async()=>{await definirTema(b.dataset.tm);fn()});
+
 /* ===== js/tela-conta.js ===== */
 /* Tela: Minha conta e instalação no celular */
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.ip = e; if (S.tab==='conta' && $('#app main')) render(); });
@@ -1752,7 +1822,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 const instalado = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 function vConta(){
   const u = S.user || {}, m = u.user_metadata || {};
-  return `<div class="card"><h3 style="margin-top:0">Meu perfil</h3>
+  return `${cartaoTema()}<div class="card"><h3 style="margin-top:0">Meu perfil</h3>
   <label>Nome<input id="cn" value="${esc(m.nome)}" placeholder="Seu nome"></label>
   <label>Cargo<input id="cc" value="${esc(m.cargo || 'Gerente')}"></label>
   <label>E-mail<input value="${esc(u.email)}" disabled></label>
@@ -1763,6 +1833,7 @@ function vConta(){
    : '<p><b>Android (Chrome):</b> toque nos 3 pontinhos ⋮ e em <b>Instalar app</b> (ou <b>Adicionar à tela inicial</b>).</p><p><b>iPhone (Safari):</b> toque em Compartilhar e em <b>Adicionar à Tela de Início</b>.</p>'}</div>`;
 }
 bind.conta = () => {
+  ligaTema(render);
   $('#cs').onclick = async () => { const { data, error } = await db.auth.updateUser({ data:{ nome:$('#cn').value.trim(), cargo:$('#cc').value.trim() } }); if (error) return alert(error.message); S.user = data.user; alert('Perfil salvo.'); render(); };
   $('#cp2').onclick = () => modal('Trocar senha', '<label>Nova senha (mínimo 6 caracteres)<input type="password" name="pw" autocomplete="new-password"></label>', async d => {
     const pw = d.querySelector('[name="pw"]').value; if (pw.length < 6) throw Error('A senha precisa ter pelo menos 6 caracteres.');
@@ -1773,9 +1844,10 @@ bind.conta = () => {
 /* ===== js/app.js ===== */
 /* Login e inicialização do app */
 async function start(){
+  await carregaGlobal();
   const { data } = await db.auth.getSession();
   if (data.session) { S.user = data.session.user; return load(); }
-  $('#app').innerHTML = `<main><div class="card" style="max-width:380px;margin:40px auto"><h1>Escala da Equipe</h1><p class="mut">Entre com o e-mail e a senha criados no Supabase.</p>
+  $('#app').innerHTML = `<main><div class="card" style="max-width:380px;margin:40px auto">${GLOBAL?`<div style="margin-bottom:14px">${marcaApp()}</div><h1>Entrar</h1><p class="mut">Use o e-mail e a senha da sua conta.</p>`:`<h1>Escala da Equipe</h1><p class="mut">Entre com o e-mail e a senha da sua conta.</p>`}
   <label>E-mail<input id="em" type="email" autocomplete="username"></label><label>Senha<input id="pw" type="password" autocomplete="current-password"></label>
   <button id="go" style="width:100%;margin-top:8px">Entrar</button></div></main>`;
   $('#go').onclick = async () => {

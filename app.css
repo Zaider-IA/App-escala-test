@@ -117,3 +117,18 @@ details>summary{list-style:none;display:flex;gap:12px;align-items:center;cursor:
   body.side .bn button[data-t="mais"]{display:none}
 }
 @media (min-width:1500px){body.side main{grid-template-columns:repeat(auto-fit,minmax(520px,1fr))}}
+
+/* ===== Identidade Zaider IA (só quando há design global) e seletor de tema ===== */
+.wm{font-weight:800;letter-spacing:-.02em;font-size:22px;line-height:1;background:linear-gradient(90deg,var(--pri),var(--ac2,var(--pri)),var(--ac3,var(--pri)));-webkit-background-clip:text;background-clip:text;color:transparent;white-space:nowrap}
+.wm b{font-weight:800}
+.seg{display:flex;gap:8px;flex-wrap:wrap}.seg button{flex:1;min-width:92px}.seg button.on{background:linear-gradient(135deg,var(--pri),var(--ac2,var(--pri)));color:#fff}
+html[data-id="zaider"] .hd{background-image:radial-gradient(120% 140% at 100% 0%,color-mix(in srgb,var(--pri) 34%,transparent),transparent 62%),radial-gradient(90% 130% at 0% 110%,color-mix(in srgb,var(--ac3) 14%,transparent),transparent 58%)}
+html[data-id="zaider"] .acc{background:linear-gradient(90deg,var(--ac2),var(--ac3));-webkit-background-clip:text;background-clip:text;color:transparent}
+html[data-id="zaider"] dialog button:not(.ghost),html[data-id="zaider"] main .card>button:not(.ghost),html[data-id="zaider"] main .row>button:not(.ghost),html[data-id="zaider"] button.sm:not(.ghost),html[data-id="zaider"] #go,html[data-id="zaider"] .fab{background:linear-gradient(135deg,var(--pri),var(--ac2));color:#fff}
+html[data-id="zaider"] .bn .on::after{background:linear-gradient(90deg,var(--pri),var(--ac2))}
+html[data-id="zaider"] .fab{box-shadow:0 8px 22px color-mix(in srgb,var(--pri) 40%,transparent)}
+html[data-id="zaider"] .sbh .wm{font-size:20px}
+html[data-id="zaider"][data-tema="claro"] .bn{box-shadow:0 8px 24px rgba(11,18,48,.12)}
+html[data-id="zaider"][data-tema="claro"] dialog::backdrop{background:#0b123066}
+html[data-id="zaider"][data-tema="claro"] .card{box-shadow:0 2px 10px rgba(11,18,48,.06)}
+@media (min-width:900px){html[data-id="zaider"] body.side .hd-in>.wm,html[data-id="zaider"] body.side .hd-in>.logo{display:none}}
