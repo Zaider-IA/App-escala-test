@@ -1,7 +1,7 @@
 /* ===== js/base.js ===== */
 /* Base: conexão, estado, utilitários de data/texto, ícones e cálculo dos feriados */
 let GLOBAL = false;   // true quando existe o design global da plataforma (migração 013)
-const APP_VERSAO = '22 · 10/12/2026';
+const APP_VERSAO = '23 · 11/12/2026';
 const db = supabase.createClient(CFG.url, CFG.key);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1676,7 +1676,7 @@ function designApp(){
     const novo={nome,logo:logo||'',...Object.fromEntries(['fundo','azul','ciano','turquesa','branco'].map(k=>[k,padrao?GL0[k]:g('c_'+k).value]))};
     const r=await db.from('config_global').upsert({id:1,dados:novo,atualizado_em:new Date().toISOString()});
     if(r.error)throw Error(r.error.message);
-    GL={...GL0,...novo};aplicaIdentidade();renderPlat();
+    GL={...GL0,...novo};aplicaIdentidade();renderPlat();alert('Design salvo. Já vale para todas as empresas.');
   });
   const f=document.querySelector('dialog [name="lg"]');
   if(f)f.onchange=async()=>{try{const u=await logoDeArquivo(f.files[0],400),p=document.querySelector('#glp');if(u&&p)p.innerHTML=`<img src="${u}" alt="" style="width:100%;height:100%;object-fit:contain">`}catch(er){alert(er.message);f.value=''}};
